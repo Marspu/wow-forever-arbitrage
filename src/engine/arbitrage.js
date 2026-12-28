@@ -1,3 +1,5 @@
+import { enrichMaterial } from './vendors.js';
+
 const AH_CUT = 0.05;
 const NET_FACTOR = 1 - AH_CUT;
 
@@ -482,6 +484,9 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
     if (it?.name && it?.id) nameToId[it.name] = it.id;
   }
 
+  const faction = houseData.key?.includes('horde') ? '部落' : '联盟';
+  const enrichOpts = { houseData, overrides, repDiscount: options.repDiscount ?? true, faction };
+
   const opportunities = [];
   const allVendorOps = [];
 
@@ -512,7 +517,14 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
       estDailyProfit: profit,
       soldPerDay: null,
       unstable: false,
-      materials: [{ item_id: r.item_id, name: r.name, count: r.units || 1, unit_price: r.units ? Math.round(cost / r.units) : cost, from: 'AH' }],
+      materials: [{
+        item_id: r.item_id,
+        name: r.name,
+        count: r.units || 1,
+        unit_price: r.units ? Math.round(cost / r.units) : cost,
+        from: 'AH',
+        buy_where: '拍卖行扫低价单（上号先核对最低单是否还在，买后直卖商店）',
+      }],
       note: '单价低于 NPC 商人收购价，拍下后从邮箱取出直接卖给商店即可无风险落袋。注意进游戏先核实当前最低单是否还在！',
       productId: r.item_id,
       productName: r.name,
@@ -568,12 +580,21 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
       productName: r.product || r.recipe,
       url: r.recipe_url || `https://wuxianwow.com/recipe/${r.recipe_id}`,
     };
+    op.materials = op.materials.map((m) => enrichMaterial(m, enrichOpts));
     allVendorOps.push(op);
     opportunities.push(op);
   }
 
   // C. 鞣革/熟化（每批操作约 3 分钟）
   for (const r of tanningRows) {
+    r.materials = (r.materials || []).map((m) => enrichMaterial(m, enrichOpts));
+    const enrichedCost = r.materials.reduce((s, m) => s + (m.unit_price || 0) * (m.count || 1), 0);
+    if (enrichedCost > 0) {
+      r.cost = Math.round(enrichedCost);
+      r.profit = Math.round(r.sellGross * NET_FACTOR) - r.cost;
+      r.roi = r.cost > 0 ? r.profit / r.cost : 0;
+      r.actionable = r.profit > 0;
+    }
     const activeMinutes = 3;
     const batchProfit = Math.max(r.profit, Math.min(r.estDailyProfit || 0, r.profit * 10));
     const effGph = Math.round((Math.max(0, batchProfit) / activeMinutes) * 60);
@@ -593,6 +614,7 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
 
   // D. 附魔精华 3<->1（右键瞬发，单轮约 2 分钟）
   for (const r of essenceRows) {
+    r.materials = (r.materials || []).map((m) => enrichMaterial(m, enrichOpts));
     const activeMinutes = 2;
     const batchProfit = Math.max(r.profit, Math.min(r.estDailyProfit || 0, r.profit * 15));
     const effGph = Math.round((Math.max(0, batchProfit) / activeMinutes) * 60);
@@ -612,6 +634,7 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
 
   // E. 皮革合成（单轮约 3 分钟）
   for (const r of stitchRows) {
+    r.materials = (r.materials || []).map((m) => enrichMaterial(m, enrichOpts));
     const activeMinutes = 3;
     const batchProfit = Math.max(r.profit, Math.min(r.estDailyProfit || 0, r.profit * 30));
     const effGph = Math.round((Math.max(0, batchProfit) / activeMinutes) * 60);
@@ -633,18 +656,9 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
   const lwCrafts = [];
   for (const r of houseData.crafting_lw || []) {
     const parsedMats = normalizeMaterials(r.materials, nameToId);
-    let hasOverride = false;
-    let matCost = 0;
-    const mats = parsedMats.map((m) => {
-      const ov = m.item_id != null ? overrides[m.item_id] : undefined;
-      if (ov !== undefined && ov !== null) hasOverride = true;
-      const unit = ov !== undefined && ov !== null ? Number(ov) : Math.round(m.unit_price || 0);
-      matCost += unit * (m.count || 1);
-      return { ...m, unit_price: unit };
-    });
-    if (!hasOverride && r.materials_cost) {
-      matCost = Math.round(r.materials_cost);
-    }
+    const mats = parsedMats.map((m) => enrichMaterial(m, enrichOpts));
+    const computedCost = mats.reduce((sum, m) => sum + (m.unit_price || 0) * (m.count || 1), 0);
+    const matCost = computedCost > 0 ? Math.round(computedCost) : Math.round(r.materials_cost || 0);
     const prodOv = overrides[r.product_id];
     const sellGross = prodOv !== undefined && prodOv !== null ? Number(prodOv) * (r.made || 1) : Math.round(r.sells_for || 0);
     const margin = Math.round(sellGross * NET_FACTOR - matCost);
@@ -737,7 +751,14 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
       estDailyProfit: profit,
       soldPerDay: sold,
       unstable: false,
-      materials: [{ item_id: r.item_id, name: r.name, count: r.units || 1, unit_price: Math.round(cost / (r.units || 1)), from: 'AH' }],
+      materials: [{
+        item_id: r.item_id,
+        name: r.name,
+        count: r.units || 1,
+        unit_price: Math.round(cost / (r.units || 1)),
+        from: 'AH',
+        buy_where: '拍卖行扫低价单（上号先核对当前最低一口价与卖墙）',
+      }],
       note: `快照时该物品挂单显著低于指导价（${Math.round(r.guidance || 0)} 铜）。此类机会失效最快，上号后请先核对低价单是否已被扫走。`,
       productId: r.item_id,
       productName: r.name,

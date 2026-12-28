@@ -19,12 +19,14 @@ export function buildAuctionatorImportString(listName, materials) {
 export function buildReadableChecklist(opportunity, formatCopperText) {
   const lines = [
     `【${opportunity.name}】`,
-    `成本: ${formatCopperText(opportunity.cost)} | 预期税后净利: ${formatCopperText(opportunity.profit)}`,
-    '--- 采购清单 ---',
+    `总成本: ${formatCopperText(opportunity.cost)} | 预期税后净利: ${formatCopperText(opportunity.profit)}`,
+    '--- 材料与采购路线 ---',
   ];
   for (const m of opportunity.materials || []) {
-    const src = m.from === '商人' ? 'NPC商人购买' : '拍卖行购买';
-    lines.push(`- ${m.name} ×${m.count} (${src}, 参考单价 ${formatCopperText(m.unit_price)})`);
+    const src = m.from === '商人' ? '🏪NPC' : '🏛️AH';
+    const where = m.buy_where ? ` | 地点: ${m.buy_where}` : '';
+    const sub = formatCopperText((m.unit_price || 0) * (m.count || 1));
+    lines.push(`- ${m.name} ×${m.count} [${src}] 单价 ${formatCopperText(m.unit_price)} (小计 ${sub})${where}`);
   }
   return lines.join('\n');
 }

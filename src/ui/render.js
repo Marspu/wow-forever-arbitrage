@@ -7,6 +7,7 @@ import {
   formatGoldDecimal,
   formatPercent,
 } from '../engine/format.js';
+import { formatVendorSpot, getAllVendorItems } from '../engine/vendors.js';
 
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
@@ -181,12 +182,23 @@ export function renderOpportunityTable({
       const sp = SPEED_META[op.speedKey] || SPEED_META.same_day;
       const ch = CHANNEL_META[op.channel] || { label: op.channel, cls: '' };
       const gphText = op.effGph ? `${(op.effGph / 10000).toFixed(op.effGph >= 100000 ? 0 : 1)}G/h` : '—';
+      const matsInline = (op.materials && op.materials.length > 0)
+        ? `<div class="mat-pills">${op.materials
+            .map((m) => {
+              const isNpc = m.from === '商人';
+              const tag = isNpc ? '🏪NPC' : '🏛️AH';
+              const tip = m.buy_where || (isNpc ? '主城商人购买' : '拍卖行购买');
+              return `<span class="mat-pill ${isNpc ? 'mat-pill-npc' : ''}" title="${escapeHtml(tip)}">${escapeHtml(m.name)}×${m.count} <em>${formatCopperText(m.unit_price)}</em> <b>${tag}</b></span>`;
+            })
+            .join('')}</div>`
+        : '';
       return `
         <tr>
           <th scope="row">
             <div class="item-cell">
               <span class="item-name">${escapeHtml(op.name)}${op.unstable ? ' <span class="badge badge-warn">价格异动</span>' : ''}${op.lowEfficiency ? ' <span class="badge badge-warn">低于剥皮效率</span>' : ''}</span>
               <span class="item-sub">${escapeHtml(op.subtitle || '')}</span>
+              ${matsInline}
             </div>
           </th>
           <td data-value="${ch.label}"><span class="badge ${ch.cls}">${ch.label}</span></td>
@@ -198,7 +210,7 @@ export function renderOpportunityTable({
           <td class="num-col" data-value="${op.estDailyProfit || 0}">${formatCopperHtml(op.estDailyProfit || 0)}</td>
           <td class="num-col" data-value="${op.speedScore || 0}"><strong>${op.speedScore ?? '—'}</strong></td>
           <td>
-            <button type="button" class="btn btn-secondary btn-sm" data-open-detail="${escapeHtml(op.id)}">详情/清单</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-open-detail="${escapeHtml(op.id)}">采购路线</button>
           </td>
         </tr>
       `;
@@ -452,10 +464,38 @@ export function renderPriceEditor(houseData, overrides) {
     })
     .join('');
 
+  const faction = houseData.key?.includes('horde') ? '部落' : '联盟';
+  const priorityIds = new Set([4289, 2320, 2321, 4291, 8343, 14341, 2324, 2325, 2605, 4340, 6260, 6261, 2604, 4341, 4342, 10290]);
+  const vendorList = getAllVendorItems().sort((a, b) => {
+    const pa = priorityIds.has(a.id) ? 0 : 1;
+    const pb = priorityIds.has(b.id) ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    return a.base_price - b.base_price;
+  });
+
+  const vendorRowsHtml = vendorList
+    .map((v) => {
+      const spot = formatVendorSpot(v, faction);
+      return `
+        <tr>
+          <th scope="row">
+            <div class="item-cell">
+              <span class="item-name">${escapeHtml(v.name)}${priorityIds.has(v.id) ? ' <span class="badge ch-tanning">制皮常用</span>' : ''}</span>
+              <span class="item-sub">ID ${v.id} · 全艾泽拉斯约 ${v.vendor_count} 个常驻商人</span>
+            </div>
+          </th>
+          <td class="num-col">${formatCopperHtml(v.base_price)}</td>
+          <td class="num-col"><span class="profit-pos">${formatCopperHtml(v.honored_price)}</span></td>
+          <td>${escapeHtml(spot)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
   mount.innerHTML = `
     <div tabindex="0" role="region" aria-labelledby="price-editor-caption" class="table-wrapper">
       <table class="data-table">
-        <caption id="price-editor-caption">核心材料价格表（剥皮、制皮、盐、附魔精华）</caption>
+        <caption id="price-editor-caption">拍卖行核心材料实时价（剥皮、制皮、盐、附魔精华）</caption>
         <thead>
           <tr>
             <th scope="col">物品</th>
@@ -466,6 +506,22 @@ export function renderPriceEditor(houseData, overrides) {
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+
+    <h2 class="section-title section-gap">🏪 常驻 NPC 商人固定成本价 &amp; ${faction}主城购买点（共 ${vendorList.length} 种，已内置进引擎自动比价）</h2>
+    <div tabindex="0" role="region" aria-labelledby="vendor-catalog-caption" class="table-wrapper">
+      <table class="data-table">
+        <caption id="vendor-catalog-caption">客户端 1.60.1 常驻不限量商业材料固定价（拍卖行高于此价时，引擎自动切去 NPC 买）</caption>
+        <thead>
+          <tr>
+            <th scope="col">材料名称</th>
+            <th scope="col">NPC 原价</th>
+            <th scope="col">尊敬 9 折价</th>
+            <th scope="col">${faction}推荐购买 NPC 与坐标</th>
+          </tr>
+        </thead>
+        <tbody>${vendorRowsHtml}</tbody>
       </table>
     </div>
   `;
@@ -482,18 +538,32 @@ export function renderDetailModal(op) {
   document.getElementById('detail-dialog-title').textContent = op.name;
   document.getElementById('detail-external-link').href = op.url || 'https://wuxianwow.com/ah';
 
+  let npcSubtotal = 0;
+  let ahSubtotal = 0;
+  for (const m of op.materials || []) {
+    const sub = (m.unit_price || 0) * (m.count || 1);
+    if (m.from === '商人') npcSubtotal += sub;
+    else ahSubtotal += sub;
+  }
+
   const matsRows = (op.materials || [])
-    .map(
-      (m) => `
+    .map((m) => {
+      const isNpc = m.from === '商人';
+      const compareLine = m.compare_note ? `<div class="item-sub">${escapeHtml(m.compare_note)}</div>` : '';
+      return `
       <tr>
         <th scope="row">${escapeHtml(m.name)}</th>
         <td class="num-col">×${m.count}</td>
-        <td><span class="badge ${m.from === '商人' ? 'speed-instant' : 'ch-craft'}">${escapeHtml(m.from || 'AH')}</span></td>
+        <td><span class="badge ${isNpc ? 'speed-instant' : 'ch-craft'}">${isNpc ? '🏪 找NPC买' : '🏛️ 拍卖行买'}</span></td>
+        <td>
+          <div>${escapeHtml(m.buy_where || (isNpc ? '主城制皮/杂货商' : '拍卖行收购'))}</div>
+          ${compareLine}
+        </td>
         <td class="num-col">${formatCopperHtml(m.unit_price)}</td>
         <td class="num-col">${formatCopperHtml((m.unit_price || 0) * (m.count || 1))}</td>
       </tr>
-    `
-    )
+    `;
+    })
     .join('');
 
   document.getElementById('detail-dialog-body').innerHTML = `
@@ -503,31 +573,32 @@ export function renderDetailModal(op) {
         <strong>${formatCopperHtml(op.cost)}</strong>
       </div>
       <div class="dialog-kpi">
-        <span>预期卖出（税前）</span>
-        <strong>${formatCopperHtml(op.sellGross)}</strong>
+        <span>🏪 NPC 商人花费</span>
+        <strong>${formatCopperHtml(npcSubtotal)}</strong>
       </div>
       <div class="dialog-kpi">
-        <span>税后净利润</span>
+        <span>🏛️ 拍卖行花费</span>
+        <strong>${formatCopperHtml(ahSubtotal)}</strong>
+      </div>
+      <div class="dialog-kpi">
+        <span>税后净利润 (${formatPercent(op.roi)})</span>
         <strong class="${op.profit >= 0 ? 'profit-pos' : 'profit-neg'}">${formatCopperHtml(op.profit, { signed: true })}</strong>
-      </div>
-      <div class="dialog-kpi">
-        <span>单轮 ROI</span>
-        <strong>${formatPercent(op.roi)}</strong>
       </div>
     </div>
 
     <p class="muted-note">${escapeHtml(op.note || '')}</p>
 
     <div>
-      <h2 class="section-title">所需原料 / 采购明细</h2>
-      <div tabindex="0" role="region" aria-label="原料明细" class="table-wrapper">
-        <table class="data-table" style="min-inline-size: 460px;">
+      <h2 class="section-title">完整材料价格 &amp; 购买地点路线</h2>
+      <div tabindex="0" role="region" aria-label="原料采购路线明细" class="table-wrapper">
+        <table class="data-table" style="min-inline-size: 620px;">
           <thead>
             <tr>
-              <th scope="col">物品</th>
+              <th scope="col">材料</th>
               <th scope="col">数量</th>
-              <th scope="col">来源</th>
-              <th scope="col">参考单价</th>
+              <th scope="col">最优渠道</th>
+              <th scope="col">去哪买（主城 NPC 坐标 / AH / 自剥）</th>
+              <th scope="col">单价</th>
               <th scope="col">小计</th>
             </tr>
           </thead>
