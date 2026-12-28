@@ -1,0 +1,16 @@
+{
+  "name": "wow-forever-arbitrage",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "《魔兽世界：无限》国服 60级剥皮+制皮猎人极速套利雷达（免开游戏自动拉取外部行情）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "sync": "node scripts/sync-market.mjs"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

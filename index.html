@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>魔兽世界：无限 · 60级剥皮制皮猎人极速套利雷达</title>
+    <meta
+      name="description"
+      content="免开游戏扫描的《魔兽世界：无限》国服拍卖行套利决策台：专为60级剥皮+制皮猎人打造，实时对比秒卖NPC、鞣革熟化、附魔精华3↔1、制皮成品与野外剥皮时薪。"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./src/styles/main.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">⚡</div>
+          <div class="brand-copy">
+            <h1>无限服 · 极速套利雷达</h1>
+            <p class="brand-sub">60级 剥皮 + 制皮 猎人专版 · 免开游戏自动同步国服行情</p>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <label class="control-group" for="house-select">
+            <span class="control-label">国服大区 / 阵营</span>
+            <select id="house-select" class="select-input">
+              <option value="pvp-horde">PvP · 部落</option>
+              <option value="pvp-alliance">PvP · 联盟</option>
+              <option value="normal-horde">普通 · 部落</option>
+              <option value="normal-alliance">普通 · 联盟</option>
+            </select>
+          </label>
+
+          <button type="button" id="sync-btn" class="btn btn-primary">
+            <span class="btn-icon" aria-hidden="true">↻</span>
+            <span id="sync-btn-text">免开游戏拉取最新价</span>
+          </button>
+
+          <button type="button" id="theme-btn" class="btn btn-ghost" aria-label="切换明暗主题" title="切换明暗主题">
+            <span id="theme-icon" aria-hidden="true">◐</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="status-strip" aria-label="行情同步状态与风控筛选">
+        <div class="status-meta" id="snapshot-meta">
+          正在加载国服实盘快照…
+        </div>
+        <div class="filter-bar">
+          <label class="inline-field" for="sell-mode">
+            <span>出货口径</span>
+            <select id="sell-mode" class="select-compact">
+              <option value="conservative">保守（最低/Q1/指导取低）</option>
+              <option value="guidance">常规（按指导价挂单）</option>
+            </select>
+          </label>
+          <label class="inline-field" for="max-capital">
+            <span>本金上限(G)</span>
+            <input id="max-capital" type="number" min="1" max="50000" step="10" value="500" class="num-input" />
+          </label>
+          <label class="inline-check">
+            <input id="hide-unstable" type="checkbox" checked />
+            <span>过滤异动虚高价</span>
+          </label>
+          <label class="inline-check">
+            <input id="rep-discount" type="checkbox" checked />
+            <span>主城声望9折买NPC材料</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- 核心结论区：一眼回答“现在什么套利最快” -->
+      <section class="hero-grid" aria-label="此刻最快套利结论">
+        <article class="verdict-card verdict-instant" id="hero-fastest">
+          <div class="verdict-eyebrow">⚡ 此刻变现最快（极速套利榜首）</div>
+          <div class="verdict-body">加载中…</div>
+        </article>
+
+        <article class="verdict-card verdict-craft" id="hero-lw">
+          <div class="verdict-eyebrow">🛠️ 制皮日赚最多 + 71h 筛盐器决策</div>
+          <div class="verdict-body">加载中…</div>
+        </article>
+
+        <article class="verdict-card verdict-farm" id="hero-skinning">
+          <div class="verdict-eyebrow">🏹 60级LR 剥皮实盘 G/h 对照</div>
+          <div class="verdict-body">加载中…</div>
+        </article>
+      </section>
+
+      <!-- 主标签页 -->
+      <main class="workspace">
+        <div class="tabs-shell">
+          <div class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="套利分析视图">
+            <button type="button" role="tab" id="tab-fastest" aria-selected="true" focusgroupstart>
+              极速套利总榜 <span class="tab-count" id="count-fastest">0</span>
+            </button>
+            <button type="button" role="tab" id="tab-lw" aria-selected="false">
+              制皮专场（筛盐/熟化/配方） <span class="tab-count" id="count-lw">0</span>
+            </button>
+            <button type="button" role="tab" id="tab-instant" aria-selected="false">
+              秒变现快钱（卖NPC/精华3↔1/捡漏） <span class="tab-count" id="count-instant">0</span>
+            </button>
+            <button type="button" role="tab" id="tab-hunter" aria-selected="false">
+              60级LR剥皮对照 &amp; 避坑预警
+            </button>
+            <button type="button" role="tab" id="tab-prices" aria-selected="false">
+              关键材料现价微调
+            </button>
+          </div>
+
+          <div class="tab-panels">
+            <!-- Panel 1: 极速套利总榜 -->
+            <div role="tabpanel" id="panel-fastest" aria-labelledby="tab-fastest" tabindex="0">
+              <div class="panel-inner">
+                <div class="panel-toolbar">
+                  <div class="pill-group" role="group" aria-label="按套利速度筛选">
+                    <button type="button" class="chip active" data-speed-filter="all">全部渠道</button>
+                    <button type="button" class="chip" data-speed-filter="instant">⚡ 秒变现(卖NPC)</button>
+                    <button type="button" class="chip" data-speed-filter="fast">🔥 极快(&lt;1h大宗)</button>
+                    <button type="button" class="chip" data-speed-filter="same_day">📦 当日周转</button>
+                  </div>
+                  <input
+                    id="search-fastest"
+                    type="search"
+                    class="search-input"
+                    placeholder="搜索物品或配方名，如：熟化、精华、手套…"
+                    aria-label="搜索套利机会"
+                  />
+                </div>
+                <div id="fastest-table-mount"></div>
+              </div>
+            </div>
+
+            <!-- Panel 2: 制皮专场 -->
+            <div role="tabpanel" id="panel-lw" aria-labelledby="tab-lw" hidden="until-found">
+              <div class="panel-inner">
+                <div id="salt-shaker-banner" class="decision-banner"></div>
+                <h2 class="section-title">无 CD 鞣革熟化 &amp; 皮革逐级合成（高周转现金流）</h2>
+                <div id="tanning-table-mount"></div>
+                <h2 class="section-title section-gap">制皮盈利配方全榜（已扣 5% 拍卖行税）</h2>
+                <div class="panel-toolbar">
+                  <input
+                    id="search-lw"
+                    type="search"
+                    class="search-input"
+                    placeholder="按配方名或材料筛选，如：魔化皮、邪能皮革、龙鳞…"
+                    aria-label="筛选制皮配方"
+                  />
+                </div>
+                <div id="lw-craft-table-mount"></div>
+              </div>
+            </div>
+
+            <!-- Panel 3: 零等待/无专业快钱 -->
+            <div role="tabpanel" id="panel-instant" aria-labelledby="tab-instant" hidden="until-found">
+              <div class="panel-inner">
+                <h2 class="section-title">附魔精华 3↔1 无损互转（0专业要求，右键瞬发）</h2>
+                <div id="essence-table-mount"></div>
+
+                <h2 class="section-title section-gap">扫货卖 NPC / 制皮直卖 NPC（0税率、0等待）</h2>
+                <div id="vendor-table-mount"></div>
+
+                <h2 class="section-title section-gap">低价捡漏转手（快照低于下须线挂单）</h2>
+                <div id="flip-table-mount"></div>
+              </div>
+            </div>
+
+            <!-- Panel 4: 60级LR 剥皮对照 & 避坑预警 -->
+            <div role="tabpanel" id="panel-hunter" aria-labelledby="tab-hunter" hidden="until-found">
+              <div class="panel-inner">
+                <h2 class="section-title">60级猎人野外剥皮实时 G/h 对照（判断现在该站城倒货还是出门刷皮）</h2>
+                <div id="skinning-cards-mount" class="route-grid"></div>
+
+                <div class="alerts-grid section-gap">
+                  <section class="alert-box">
+                    <h2 class="section-title">📈 今日冲高（手里有货立刻挂单出）</h2>
+                    <div id="spike-list-mount"></div>
+                  </section>
+                  <section class="alert-box">
+                    <h2 class="section-title">📉 今日阴跌（先别抄底接盘）</h2>
+                    <div id="falling-list-mount"></div>
+                  </section>
+                </div>
+
+                <section class="insights-box section-gap">
+                  <h2 class="section-title">今日大盘摘要（来自无限图鉴国服实盘）</h2>
+                  <ul id="market-insights-list" class="insights-list"></ul>
+                </section>
+              </div>
+            </div>
+
+            <!-- Panel 5: 现价微调 -->
+            <div role="tabpanel" id="panel-prices" aria-labelledby="tab-prices" hidden="until-found">
+              <div class="panel-inner">
+                <div class="panel-toolbar">
+                  <p class="muted-note">
+                    无需开游戏扫描；若你正好在拍卖行看到某材料最新单价变动，可在此直接覆盖单价（单位：金，支持小数如 <code>0.12</code> = 12银），全站所有套利利润立即重算。
+                  </p>
+                  <button type="button" id="reset-overrides-btn" class="btn btn-secondary">恢复默认国服快照价</button>
+                </div>
+                <div id="price-editor-mount"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <p>
+          数据来源：<a href="https://wuxianwow.com/ah" target="_blank" rel="noopener noreferrer">无限图鉴 wuxianwow.com</a>（国服客户端 1.60.1 玩家共创实盘快照 + GitHub Actions 每 4 小时自动同步）。
+          纯只读分析，不读内存、不模拟按键，游戏内一切买卖请由本人核价后手动点击。
+        </p>
+      </footer>
+    </div>
+
+    <!-- 详情与一键导出弹窗（原生 dialog） -->
+    <dialog id="detail-dialog" class="detail-dialog" closedby="any" aria-labelledby="detail-dialog-title">
+      <div class="dialog-header">
+        <div>
+          <span class="badge" id="detail-channel-badge">套利</span>
+          <h1 id="detail-dialog-title" class="dialog-title">套利详情</h1>
+        </div>
+        <form method="dialog">
+          <button type="submit" value="close" class="btn-close" aria-label="关闭弹窗" autofocus>✕</button>
+        </form>
+      </div>
+      <div id="detail-dialog-body" class="dialog-body"></div>
+      <div class="dialog-footer">
+        <button type="button" id="copy-auctionator-btn" class="btn btn-primary">复制 Auctionator 购物清单</button>
+        <button type="button" id="copy-text-btn" class="btn btn-secondary">复制纯文本清单</button>
+        <a id="detail-external-link" class="btn btn-ghost" target="_blank" rel="noopener noreferrer">查看历史走势 ↗</a>
+      </div>
+    </dialog>
+
+    <!-- 屏幕阅读器状态播报 + 轻提示 -->
+    <div id="sr-status" role="status" class="visually-hidden"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
