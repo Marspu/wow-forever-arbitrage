@@ -14,15 +14,15 @@ import {
 } from './ui/render.js';
 
 const HOUSE_LABELS = {
-  'pvp-horde': 'PvP · 部落',
+  'normal-alliance': '普通 · 联盟（联盟 PvE）',
+  'normal-horde': '普通 · 部落（部落 PvE）',
   'pvp-alliance': 'PvP · 联盟',
-  'normal-horde': '普通 · 部落',
-  'normal-alliance': '普通 · 联盟',
+  'pvp-horde': 'PvP · 部落',
 };
 
 const state = {
   snapshot: null,
-  houseKey: localStorage.getItem('wf_house') || 'pvp-horde',
+  houseKey: localStorage.getItem('wf_house') || 'normal-alliance',
   sellMode: localStorage.getItem('wf_sell_mode') || 'conservative',
   maxCapitalGold: Number(localStorage.getItem('wf_max_cap') || 500),
   hideUnstable: localStorage.getItem('wf_hide_unstable') !== 'false',

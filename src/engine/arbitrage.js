@@ -653,12 +653,16 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
     const isCooldown = Boolean(r.cooldown_hours);
     const isUnstable = Boolean(r.unstable);
 
+    const dailyBatchCap = sold !== null && sold >= 100
+      ? Math.min(60, (sold * 0.12) / (r.made || 1))
+      : Math.min(10, ((sold || 0) * 0.25) / (r.made || 1));
+
     const estDaily = isCooldown
       ? Math.round((margin / r.cooldown_hours) * 24)
-      : (sold !== null ? Math.round(margin * Math.min(10, (sold * 0.25) / (r.made || 1))) : (r.per_day ?? margin));
+      : (sold !== null ? Math.round(margin * dailyBatchCap) : (r.per_day ?? margin));
 
-    const activeMinutes = isCooldown ? 1 : 3;
-    const effGph = Math.round((Math.max(0, Math.min(Math.max(margin, estDaily), margin * 5)) / activeMinutes) * 60);
+    const activeMinutes = isCooldown ? 1 : (sold !== null && sold >= 100 ? 6 : 3);
+    const effGph = Math.round((Math.max(0, Math.min(Math.max(margin, estDaily), margin * (sold >= 100 ? 30 : 5))) / activeMinutes) * 60);
     const isLowEff = roi < 0.08 || (estDaily < 5000 && margin < 5000); // 过滤 ROI<8% 或日赚不足50银的碎单
     const baseSpeedKey = isCooldown
       ? 'fast'
