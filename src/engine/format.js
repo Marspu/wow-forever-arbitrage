@@ -55,10 +55,11 @@ export function formatGoldDecimal(copper) {
 }
 
 export const SPEED_META = {
-  instant: { label: '秒变现', tier: 'S+', order: 1, cls: 'speed-instant', note: '买/做完直接卖NPC或秒拆，0等待无压价' },
+  instant: { label: '秒变现', tier: 'S+', order: 1, cls: 'speed-instant', note: '耗时极短、直接变现或瞬发，高时薪无压价' },
   fast: { label: '极快 (<1h)', tier: 'S', order: 2, cls: 'speed-fast', note: '大宗高换手材料/板条箱刚需，同价LIFO极快出货' },
   same_day: { label: '当日周转', tier: 'A', order: 3, cls: 'speed-day', note: '日成交稳定，晚盘19:30-22:00团本前易成交' },
   swing: { label: '1-3日波段', tier: 'B', order: 4, cls: 'speed-swing', note: '高单笔利润装备/慢销品，适合挂单慢卖' },
+  slow: { label: '低效/慢搓', tier: 'D', order: 5, cls: 'badge-warn', note: '有效时薪低于出门剥皮或ROI过低，不建议花时间做' },
 };
 
 export const CHANNEL_META = {

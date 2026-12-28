@@ -180,11 +180,12 @@ export function renderOpportunityTable({
     .map((op) => {
       const sp = SPEED_META[op.speedKey] || SPEED_META.same_day;
       const ch = CHANNEL_META[op.channel] || { label: op.channel, cls: '' };
+      const gphText = op.effGph ? `${(op.effGph / 10000).toFixed(op.effGph >= 100000 ? 0 : 1)}G/h` : '—';
       return `
         <tr>
           <th scope="row">
             <div class="item-cell">
-              <span class="item-name">${escapeHtml(op.name)}${op.unstable ? ' <span class="badge badge-warn">价格异动</span>' : ''}</span>
+              <span class="item-name">${escapeHtml(op.name)}${op.unstable ? ' <span class="badge badge-warn">价格异动</span>' : ''}${op.lowEfficiency ? ' <span class="badge badge-warn">低于剥皮效率</span>' : ''}</span>
               <span class="item-sub">${escapeHtml(op.subtitle || '')}</span>
             </div>
           </th>
@@ -193,6 +194,7 @@ export function renderOpportunityTable({
           <td class="num-col" data-value="${op.cost}">${formatCopperHtml(op.cost)}</td>
           <td class="num-col" data-value="${op.profit}"><span class="${op.profit >= 0 ? 'profit-pos' : 'profit-neg'}">${formatCopperHtml(op.profit, { signed: true })}</span></td>
           <td class="num-col" data-value="${op.roi}">${formatPercent(op.roi)}</td>
+          <td class="num-col" data-value="${op.effGph || 0}"><span class="${op.lowEfficiency ? 'profit-neg' : ''}">${gphText}</span></td>
           <td class="num-col" data-value="${op.estDailyProfit || 0}">${formatCopperHtml(op.estDailyProfit || 0)}</td>
           <td class="num-col" data-value="${op.speedScore || 0}"><strong>${op.speedScore ?? '—'}</strong></td>
           <td>
@@ -226,6 +228,9 @@ export function renderOpportunityTable({
             </th>
             <th scope="col" data-type="number" data-default-dir="descending">
               <button type="button" commandfor="${tableId}" command="--sort" aria-description="Sortable">ROI <span class="sort-icon" aria-hidden="true"></span></button>
+            </th>
+            <th scope="col" data-type="number" data-default-dir="descending">
+              <button type="button" commandfor="${tableId}" command="--sort" aria-description="Sortable">操作时薪 <span class="sort-icon" aria-hidden="true"></span></button>
             </th>
             <th scope="col" data-type="number" data-default-dir="descending">
               <button type="button" commandfor="${tableId}" command="--sort" aria-description="Sortable">预估日赚 <span class="sort-icon" aria-hidden="true"></span></button>

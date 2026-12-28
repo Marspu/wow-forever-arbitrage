@@ -464,6 +464,7 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
   if (!houseData) return null;
 
   const hideUnstable = options.hideUnstable ?? true;
+  const hideLowEff = options.hideLowEff ?? true;
   const minProfitCopper = (options.minProfitGold ?? 0) * 10000;
   const maxCapitalCopper = (options.maxCapitalGold ?? 5000) * 10000;
 
@@ -472,24 +473,36 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
   const stitchRows = computeLeatherStitching(houseData, overrides, options);
   const skinningRoutes = computeHunterSkinningRoutes(houseData, overrides);
 
+  // 60级猎人出门剥皮基准时薪（低于此效率的站桩读条都不值得做！）
+  const skinningBenchmarkGph = skinningRoutes[0]?.rawGph || 220000;
+  const minAcceptableGph = Math.round(skinningBenchmarkGph * 0.75);
+
   const nameToId = {};
   for (const it of Object.values(houseData.tracked_prices || {})) {
     if (it?.name && it?.id) nameToId[it.name] = it.id;
   }
 
   const opportunities = [];
+  const allVendorOps = [];
 
-  // A. 捡漏直接卖 NPC 商店（0 等待，最快！）
+  // A. 捡漏直接卖 NPC 商店（买+取邮+卖店，无需读条）
   for (const r of houseData.below_merchant || []) {
     const cost = Math.round(r.cost || 0);
     const profit = Math.round(r.profit || 0);
     const roi = cost > 0 ? profit / cost : 0;
-    opportunities.push({
+    const activeMinutes = Math.max(2, Math.min(12, Math.ceil((r.units || 1) / 500) + 2));
+    const effGph = Math.round((profit / activeMinutes) * 60);
+    const isLowEff = effGph < minAcceptableGph || roi < 0.08;
+    const op = {
       id: `vendor-${r.item_id}`,
       channel: 'vendor_flip',
       name: `扫货卖NPC：${r.name} ×${r.units}`,
-      subtitle: `买下直接卖商店 · 0手续费 · 0等待`,
-      speedKey: 'instant',
+      subtitle: `0税直卖商店 · 约${activeMinutes}分钟 · 折合 ${(effGph / 10000).toFixed(0)}G/h`,
+      speedKey: isLowEff ? 'slow' : 'instant',
+      activeMinutes,
+      effGph,
+      lowEfficiency: isLowEff,
+      lowEffReason: isLowEff ? `ROI ${(roi * 100).toFixed(1)}% 或时薪 ${(effGph / 10000).toFixed(1)}G/h 低于剥皮基准` : '',
       cost,
       sellGross: Math.round(r.merchant_pays || cost + profit),
       sellUnit: r.units ? Math.round((r.merchant_pays || 0) / r.units) : 0,
@@ -504,23 +517,36 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
       productId: r.item_id,
       productName: r.name,
       url: r.url || `https://wuxianwow.com/ah/trend?item=${r.item_id}`,
-    });
+    };
+    allVendorOps.push(op);
+    opportunities.push(op);
   }
 
-  // B. 制皮做了直接卖 NPC 商店（0 压价风险，最快！）
+  // B. 制皮做了直接卖 NPC 商店（必须按真实读条耗时计算有效时薪！绝不把 1G/h 的苦力排前面）
   for (const r of houseData.crafting_merchant || []) {
     const cost = Math.round(r.materials_cost || 0);
     const profit = Math.round(r.margin || 0);
     const roi = r.roi ?? (cost > 0 ? profit / cost : 0);
-    const mins = r.craft_minutes || 10;
-    const gph = Math.round((profit / Math.max(1, mins)) * 60);
+    const craftMins = Math.max(1, Number(r.craft_minutes) || 10);
+    const activeMinutes = Math.round(craftMins + 3);
+    const effGph = Math.round((profit / activeMinutes) * 60);
+    const isLowEff = effGph < minAcceptableGph || roi < 0.08;
+    const speedKey = !isLowEff && activeMinutes <= 20
+      ? 'instant'
+      : (!isLowEff ? 'fast' : 'slow');
     const parsedMats = normalizeMaterials(r.materials, nameToId);
-    opportunities.push({
+    const op = {
       id: `lw-vendor-${r.recipe_id}`,
       channel: 'lw_vendor',
       name: `制皮卖NPC：${r.recipe} ×${r.crafts}`,
-      subtitle: `成品直接卖店 · 耗时约 ${mins} 分钟 · 约 ${(gph / 10000).toFixed(1)}G/h`,
-      speedKey: 'instant',
+      subtitle: `需读条 ${craftMins.toFixed(0)} 分钟 · 仅 ${(effGph / 10000).toFixed(1)}G/h${isLowEff ? ' · 低于剥皮时薪(不推荐)' : ''}`,
+      speedKey,
+      activeMinutes,
+      effGph,
+      lowEfficiency: isLowEff,
+      lowEffReason: isLowEff
+        ? `读条耗时 ${craftMins.toFixed(0)} 分钟，实际仅 ${(effGph / 10000).toFixed(1)}G/h（远低于你出门剥皮 ${(skinningBenchmarkGph / 10000).toFixed(1)}G/h）`
+        : '',
       cost,
       sellGross: Math.round(r.sells_for || 0),
       sellUnit: Math.round(r.merchant_pays_each || 0),
@@ -535,29 +561,75 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
         count: (m.count || 1) * (r.crafts || 1),
         perCraftCount: m.count || 1,
       })),
-      note: `制皮成品直接卖给 NPC 商人（单件卖店 ${r.merchant_pays_each} 铜），完全不依赖拍卖行买家，无 5% 税率和压价风险。`,
+      note: isLowEff
+        ? `⚠️ 效率预警：虽然成品直接卖 NPC 零风险，但制作 ${r.crafts} 件需要读条约 ${craftMins.toFixed(0)} 分钟，折合仅 ${(effGph / 10000).toFixed(1)}G/h，远不如直接出门剥皮（${(skinningBenchmarkGph / 10000).toFixed(1)}G/h）或做高利润拍卖行套利。`
+        : `制皮成品直接卖给 NPC 商人（单件卖店 ${r.merchant_pays_each} 铜），耗时短且时薪高于剥皮基准。`,
       productId: r.product_id,
       productName: r.product || r.recipe,
       url: r.recipe_url || `https://wuxianwow.com/recipe/${r.recipe_id}`,
-    });
+    };
+    allVendorOps.push(op);
+    opportunities.push(op);
   }
 
-  // C. 鞣革/熟化（正利润项入总榜）
+  // C. 鞣革/熟化（每批操作约 3 分钟）
   for (const r of tanningRows) {
-    if (r.profit > 0) opportunities.push({ ...r, soldPerDay: null, unstable: false });
+    const activeMinutes = 3;
+    const batchProfit = Math.max(r.profit, Math.min(r.estDailyProfit || 0, r.profit * 10));
+    const effGph = Math.round((Math.max(0, batchProfit) / activeMinutes) * 60);
+    const isLowEff = r.roi < 0.06 || effGph < minAcceptableGph;
+    r.activeMinutes = activeMinutes;
+    r.effGph = effGph;
+    r.lowEfficiency = isLowEff;
+    if (r.profit > 0) {
+      opportunities.push({
+        ...r,
+        speedKey: isLowEff ? 'slow' : r.speedKey,
+        soldPerDay: null,
+        unstable: false,
+      });
+    }
   }
 
-  // D. 附魔精华 3<->1（正利润项入总榜）
+  // D. 附魔精华 3<->1（右键瞬发，单轮约 2 分钟）
   for (const r of essenceRows) {
-    if (r.profit > 0) opportunities.push({ ...r, soldPerDay: null, unstable: false });
+    const activeMinutes = 2;
+    const batchProfit = Math.max(r.profit, Math.min(r.estDailyProfit || 0, r.profit * 15));
+    const effGph = Math.round((Math.max(0, batchProfit) / activeMinutes) * 60);
+    const isLowEff = r.roi < 0.06 || effGph < minAcceptableGph;
+    r.activeMinutes = activeMinutes;
+    r.effGph = effGph;
+    r.lowEfficiency = isLowEff;
+    if (r.profit > 0) {
+      opportunities.push({
+        ...r,
+        speedKey: isLowEff ? 'slow' : r.speedKey,
+        soldPerDay: null,
+        unstable: false,
+      });
+    }
   }
 
-  // E. 皮革合成（正利润项入总榜）
+  // E. 皮革合成（单轮约 3 分钟）
   for (const r of stitchRows) {
-    if (r.profit > 0) opportunities.push({ ...r, soldPerDay: null, unstable: false });
+    const activeMinutes = 3;
+    const batchProfit = Math.max(r.profit, Math.min(r.estDailyProfit || 0, r.profit * 30));
+    const effGph = Math.round((Math.max(0, batchProfit) / activeMinutes) * 60);
+    const isLowEff = r.roi < 0.06 || effGph < minAcceptableGph;
+    r.activeMinutes = activeMinutes;
+    r.effGph = effGph;
+    r.lowEfficiency = isLowEff;
+    if (r.profit > 0) {
+      opportunities.push({
+        ...r,
+        speedKey: isLowEff ? 'slow' : r.speedKey,
+        soldPerDay: null,
+        unstable: false,
+      });
+    }
   }
 
-  // F. 制皮成品加工套利（来自无限图鉴实盘）
+  // F. 制皮成品加工套利（人手买料+制作+挂单仅占 2~3 分钟，其余为挂拍等待）
   const lwCrafts = [];
   for (const r of houseData.crafting_lw || []) {
     const parsedMats = normalizeMaterials(r.materials, nameToId);
@@ -580,22 +652,32 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
     const sold = r.sold_per_day ?? null;
     const isCooldown = Boolean(r.cooldown_hours);
     const isUnstable = Boolean(r.unstable);
-    const speedKey = sold !== null && sold >= 10 ? 'fast' : (sold !== null && sold >= 2 ? 'same_day' : 'swing');
 
     const estDaily = isCooldown
       ? Math.round((margin / r.cooldown_hours) * 24)
       : (sold !== null ? Math.round(margin * Math.min(10, (sold * 0.25) / (r.made || 1))) : (r.per_day ?? margin));
+
+    const activeMinutes = isCooldown ? 1 : 3;
+    const effGph = Math.round((Math.max(0, Math.min(Math.max(margin, estDaily), margin * 5)) / activeMinutes) * 60);
+    const isLowEff = roi < 0.08 || (estDaily < 5000 && margin < 5000); // 过滤 ROI<8% 或日赚不足50银的碎单
+    const baseSpeedKey = isCooldown
+      ? 'fast'
+      : (sold !== null && sold >= 10 ? 'fast' : (sold !== null && sold >= 2 ? 'same_day' : 'swing'));
 
     const item = {
       id: `lw-craft-${r.recipe_id || r.product_id}`,
       channel: 'lw_craft',
       name: r.recipe || r.product,
       subtitle: [
-        isCooldown ? `${r.cooldown_hours}h冷却` : (sold !== null ? `日销约 ${sold.toFixed(1)} 件` : '成交估算中'),
+        isCooldown ? `${r.cooldown_hours}h冷却(1分钟点完)` : (sold !== null ? `日销约 ${sold.toFixed(1)} 件` : '成交估算中'),
         r.priced_at ? `按${r.priced_at}估价` : '',
         isUnstable ? '价格异动' : '',
       ].filter(Boolean).join(' · '),
-      speedKey,
+      speedKey: isLowEff ? 'slow' : baseSpeedKey,
+      activeMinutes,
+      effGph,
+      lowEfficiency: isLowEff,
+      lowEffReason: isLowEff ? 'ROI 低于 8% 或单笔/日赚金额过小' : '',
       cost: matCost,
       sellGross,
       sellUnit: Math.round(sellGross / (r.made || 1)),
@@ -627,14 +709,21 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
     const profit = Math.round(r.profit || 0);
     const roi = cost > 0 ? profit / cost : 0;
     const sold = r.sold ?? null;
-    const speedKey = sold !== null && sold >= 5 ? 'fast' : (sold !== null && sold >= 1 ? 'same_day' : 'swing');
+    const activeMinutes = 2;
+    const effGph = Math.round((profit / activeMinutes) * 60);
+    const isLowEff = roi < 0.15 || profit < 10000; // 捡漏至少 1G 以上且 ROI >= 15%
+    const baseSpeedKey = sold !== null && sold >= 5 ? 'fast' : (sold !== null && sold >= 1 ? 'same_day' : 'swing');
 
     const item = {
       id: `flip-${r.item_id}`,
       channel: 'ah_flip',
       name: `捡漏转手：${r.name}${r.units > 1 ? ` ×${r.units}` : ''}`,
       subtitle: `${sold !== null ? `日销约 ${sold.toFixed(1)} 件` : '成交未知'} · 建议重挂 ${(Math.round(r.relist_price || 0) / 10000).toFixed(2)}G`,
-      speedKey,
+      speedKey: isLowEff ? 'slow' : baseSpeedKey,
+      activeMinutes,
+      effGph,
+      lowEfficiency: isLowEff,
+      lowEffReason: isLowEff ? '捡漏利润不足 1G 或安全边际不够' : '',
       cost,
       sellGross: Math.round((r.relist_price || 0) * (r.units || 1)),
       sellUnit: Math.round(r.relist_price || 0),
@@ -654,27 +743,35 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
     if (profit > 0) opportunities.push(item);
   }
 
-  // 综合“极速套利评分”（专门针对“套利最快”目标：变现速度权重最高 × 预期日收益 × ROI 健康度）
-  const speedMultiplier = { instant: 3.0, fast: 2.1, same_day: 1.25, swing: 0.65 };
+  // 综合“极速套利评分”：必须同时满足 高有效时薪(vs剥皮) × 快周转 × 健康ROI
+  const speedMultiplier = { instant: 2.6, fast: 2.0, same_day: 1.3, swing: 0.7, slow: 0.12 };
   for (const op of opportunities) {
     const baseGold = Math.max(op.estDailyProfit || 0, op.profit || 0) / 10000;
     const mult = speedMultiplier[op.speedKey] ?? 1.0;
-    const roiFactor = Math.min(1.6, 0.7 + Math.max(0, op.roi) * 0.9);
-    const stabilityPenalty = op.unstable ? 0.35 : 1.0;
-    op.speedScore = Number((Math.log1p(Math.max(0, baseGold)) * 28 * mult * roiFactor * stabilityPenalty).toFixed(1));
+    // ROI 门槛惩罚：<5% 狠罚，<10% 打折，>20% 正常加权
+    const roiFactor = op.roi < 0.05
+      ? 0.2
+      : op.roi < 0.1
+        ? 0.55
+        : Math.min(1.6, 0.8 + op.roi * 0.6);
+    // 有效操作时薪相对猎人剥皮时薪的倍率
+    const gphRatio = Math.min(2.5, Math.max(0.15, (op.effGph || 0) / Math.max(10000, skinningBenchmarkGph)));
+    const stabilityPenalty = op.unstable ? 0.3 : 1.0;
+    op.speedScore = Number((Math.log1p(Math.max(0, baseGold)) * 22 * mult * roiFactor * Math.sqrt(gphRatio) * stabilityPenalty).toFixed(1));
   }
 
   // 过滤 + 排序
   const filteredOpportunities = opportunities
     .filter((op) => {
       if (hideUnstable && op.unstable) return false;
+      if (hideLowEff && op.lowEfficiency) return false;
       if (op.profit < minProfitCopper) return false;
       if (op.cost > maxCapitalCopper) return false;
       return true;
     })
     .sort((a, b) => b.speedScore - a.speedScore);
 
-  // Top 3 决策摘要卡数据
+  // Top 3 决策摘要卡数据（只从高效套利中选榜首！）
   const fastestInstant =
     filteredOpportunities.find((o) => o.speedKey === 'instant') ||
     filteredOpportunities.find((o) => o.speedKey === 'fast') ||
@@ -683,7 +780,7 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
 
   const bestLwCraft =
     lwCrafts
-      .filter((c) => c.profit > 0 && (!hideUnstable || !c.unstable))
+      .filter((c) => c.profit > 0 && (!hideUnstable || !c.unstable) && (!hideLowEff || !c.lowEfficiency) && c.cost <= maxCapitalCopper)
       .sort((a, b) => (b.estDailyProfit || 0) - (a.estDailyProfit || 0))[0] || null;
 
   const bestSkinning = skinningRoutes[0] || null;
@@ -695,7 +792,9 @@ export function buildArbitrageModel(houseData, overrides = {}, options = {}) {
     stitchRows,
     lwCrafts,
     flips,
+    allVendorOps,
     skinningRoutes,
+    skinningBenchmarkGph,
     opportunities: filteredOpportunities,
     allOpportunitiesCount: opportunities.length,
     hero: {

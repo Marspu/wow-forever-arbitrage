@@ -26,6 +26,7 @@ const state = {
   sellMode: localStorage.getItem('wf_sell_mode') || 'conservative',
   maxCapitalGold: Number(localStorage.getItem('wf_max_cap') || 500),
   hideUnstable: localStorage.getItem('wf_hide_unstable') !== 'false',
+  hideLowEff: localStorage.getItem('wf_hide_low_eff') !== 'false',
   repDiscount: localStorage.getItem('wf_rep_discount') !== 'false',
   speedFilter: 'all',
   searchFastest: '',
@@ -67,6 +68,7 @@ function recomputeAndRender() {
     sellMode: state.sellMode,
     maxCapitalGold: state.maxCapitalGold,
     hideUnstable: state.hideUnstable,
+    hideLowEff: state.hideLowEff,
     repDiscount: state.repDiscount,
   });
   state.model = model;
@@ -90,7 +92,7 @@ function recomputeAndRender() {
   renderOpportunityTable({
     mountId: 'fastest-table-mount',
     tableId: 'table-fastest',
-    caption: '按「变现速度 × 日赚金 × ROI」综合排序的全渠道极速套利榜',
+    caption: '按「变现速度 × 操作时薪 × ROI」综合排序的全渠道极速套利榜',
     rows: fastestRows,
     statusEl,
   });
@@ -110,6 +112,7 @@ function recomputeAndRender() {
   const lwRows = model.lwCrafts
     .filter((r) => {
       if (state.hideUnstable && r.unstable) return false;
+      if (state.hideLowEff && r.lowEfficiency) return false;
       if (r.cost > state.maxCapitalGold * 10000) return false;
       if (qLw) {
         const hay = `${r.name} ${(r.materials || []).map((m) => m.name).join(' ')}`.toLowerCase();
@@ -129,27 +132,32 @@ function recomputeAndRender() {
 
   // 4. Tab 3: 秒变现快钱
   renderEssenceTable(model.essenceRows, statusEl);
-  const vendorRows = model.opportunities.filter((o) => o.channel === 'vendor_flip' || o.channel === 'lw_vendor');
+  const vendorRows = state.hideLowEff
+    ? (model.allVendorOps || []).filter((o) => !o.lowEfficiency)
+    : (model.allVendorOps || []);
   renderOpportunityTable({
     mountId: 'vendor-table-mount',
     tableId: 'table-vendor',
-    caption: '扫货卖 NPC 与制皮直卖 NPC 商店（零税率、零压价）',
+    caption: '扫货卖 NPC 与制皮直卖 NPC 商店（已自动剔除读条慢、时薪低于出门剥皮的低效单）',
     rows: vendorRows,
     statusEl,
-    emptyText: '当前快照时段暂无低于商店收购价的挂单或制皮卖店套利，可点右上角刷新或关注附魔精华3↔1。',
+    emptyText: '当前大区暂无高时薪（高于出门剥皮）的卖店套利单——读条几小时赚几金的苦力单已被默认过滤，建议优先看附魔精华3↔1、筛盐/熟化或高利润制皮装备。',
   });
+  const flipRows = state.hideLowEff
+    ? model.flips.filter((f) => !f.lowEfficiency)
+    : model.flips;
   renderOpportunityTable({
     mountId: 'flip-table-mount',
     tableId: 'table-flip',
     caption: '拍卖行异常低价单捡漏转手',
-    rows: model.flips,
+    rows: flipRows,
     statusEl,
-    emptyText: '当前快照暂无低价捡漏单。',
+    emptyText: '当前快照暂无高性价比低价捡漏单。',
   });
   const instantCount =
     vendorRows.length +
-    model.essenceRows.filter((e) => e.profit > 0).length +
-    model.flips.length;
+    model.essenceRows.filter((e) => e.profit > 0 && (!state.hideLowEff || !e.lowEfficiency)).length +
+    flipRows.length;
   document.getElementById('count-instant').textContent = String(instantCount);
 
   // 5. Tab 4: 60级LR 剥皮 & 预警
@@ -169,6 +177,7 @@ function findOpportunityById(id) {
   if (!state.model) return null;
   const pools = [
     state.model.opportunities,
+    state.model.allVendorOps || [],
     state.model.tanningRows,
     state.model.essenceRows,
     state.model.stitchRows,
@@ -351,6 +360,16 @@ function setupControls() {
     localStorage.setItem('wf_hide_unstable', String(state.hideUnstable));
     recomputeAndRender();
   });
+
+  const hideLowEff = document.getElementById('hide-low-eff');
+  if (hideLowEff) {
+    hideLowEff.checked = state.hideLowEff;
+    hideLowEff.addEventListener('change', () => {
+      state.hideLowEff = hideLowEff.checked;
+      localStorage.setItem('wf_hide_low_eff', String(state.hideLowEff));
+      recomputeAndRender();
+    });
+  }
 
   const repDiscount = document.getElementById('rep-discount');
   repDiscount.checked = state.repDiscount;
